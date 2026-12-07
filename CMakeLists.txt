@@ -10,7 +10,7 @@ cmake_minimum_required(VERSION 3.22)
 # the patch number is CDTAPI's own. The driver is told the major and minor number in
 # every property request, see Source/DtPcie/DtPcieCmd.c.
 project(CDTAPI
-    VERSION 6.14.16
+    VERSION 6.15.0
     DESCRIPTION "Native open-source C API for DekTec SDI, DVB-ASI and SMPTE ST 2110 interfaces"
     HOMEPAGE_URL "https://www.dektec.com"
     LANGUAGES C)
@@ -465,7 +465,7 @@ if(NOT (CDTAPI_SDK_LAYOUT AND WIN32))
         INSTALL_DESTINATION ${CDTAPI_CMAKE_DIR})
 
     # A later minor number answers a request for an earlier one: an application that asks
-    # for 6.13 is served by the 6.14 that is installed, as it is by any 6.x.
+    # for 6.14 is served by the 6.15 that is installed, as it is by any 6.x.
     write_basic_package_version_file(
         "${CMAKE_CURRENT_BINARY_DIR}/cdtapi-config-version.cmake"
         COMPATIBILITY SameMajorVersion)
