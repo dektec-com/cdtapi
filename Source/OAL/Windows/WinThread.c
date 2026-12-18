@@ -238,6 +238,27 @@ void OsMutex_Unlock(OsMutex* Mutex)
     ReleaseSRWLockExclusive(&Mutex->Lock);
 }
 
+// +=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+= Sim lock +=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+
+//
+// An SRW lock with static storage, in exclusive mode.
+//
+
+static SRWLOCK g_SimLock = SRWLOCK_INIT;
+
+// .-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.- OsSimLock_Acquire -.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.
+//
+void OsSimLock_Acquire(void)
+{
+    AcquireSRWLockExclusive(&g_SimLock);
+}
+
+// .-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.- OsSimLock_Release -.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.
+//
+void OsSimLock_Release(void)
+{
+    ReleaseSRWLockExclusive(&g_SimLock);
+}
+
 // +=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+= Time +=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+
 
 // .-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.- OsTime_SleepMs -.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-

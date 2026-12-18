@@ -286,6 +286,27 @@ void OsMutex_Unlock(OsMutex* Mutex)
     pthread_mutex_unlock(&Mutex->Lock);
 }
 
+// +=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+= Sim lock +=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+
+//
+// A mutex with static storage.
+//
+
+static pthread_mutex_t g_SimLock = PTHREAD_MUTEX_INITIALIZER;
+
+// .-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.- OsSimLock_Acquire -.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.
+//
+void OsSimLock_Acquire(void)
+{
+    pthread_mutex_lock(&g_SimLock);
+}
+
+// .-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.- OsSimLock_Release -.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.
+//
+void OsSimLock_Release(void)
+{
+    pthread_mutex_unlock(&g_SimLock);
+}
+
 // +=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+= Time +=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+
 
 // .-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.- OsTime_SleepMs -.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-

@@ -11,6 +11,7 @@
 // .-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.- Include files -.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.
 
 // CDTAPI includes
+#include "Core/DtAlloc.h" // Counting allocations.
 #include "DtTest.h"       // Test framework.
 #include "OAL/OsThread.h" // Interface under test.
 
@@ -278,6 +279,53 @@ DT_TEST(MutexDestroyAcceptsNull)
     OsMutex_Destroy(NULL);
 }
 
+// +=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+= Sim lock +=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+
+
+static void IncrementUnderTheSimLock(void* Context)
+{
+    int* Value = (int*)Context;
+    int i;
+
+    for (i = 0; i < INCREMENTS_PER_THREAD; i++)
+    {
+        OsSimLock_Acquire();
+        (*Value)++;
+        OsSimLock_Release();
+    }
+}
+
+// Four threads each increment a shared counter many times under the emulator's lock. No
+// increment is lost, so the lock lets one thread in at a time.
+DT_TEST(SimLockLosesNoUpdates)
+{
+    int Value = 0;
+    OsThread* Threads[INCREMENT_THREADS];
+    int i;
+
+    for (i = 0; i < INCREMENT_THREADS; i++)
+    {
+        Threads[i] = OsThread_Start(IncrementUnderTheSimLock, &Value);
+        DT_ASSERT(Threads[i] != NULL);
+    }
+    for (i = 0; i < INCREMENT_THREADS; i++)
+        OsThread_Join(Threads[i]);
+
+    DT_ASSERT_EQ(Value, INCREMENT_THREADS * INCREMENTS_PER_THREAD);
+}
+
+// The emulator's lock allocates nothing, also the first time it is taken: a test that
+// counts the library's allocations, or makes one fail, does not see it.
+DT_TEST(SimLockAllocatesNothing)
+{
+    const int Live = DtAlloc_NumLive();
+
+    DtAlloc_ResetCount();
+    OsSimLock_Acquire();
+    OsSimLock_Release();
+    DT_ASSERT_EQ(DtAlloc_NumAllocations(), 0);
+    DT_ASSERT_EQ(DtAlloc_NumLive(), Live);
+}
+
 // +=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+= Time +=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+=+
 
 // A sleep lasts at least as long as asked, measured on the monotonic clock. The clock may
@@ -316,5 +364,6 @@ DT_TEST_MAIN("Thread", DT_RUN(ThreadRunsWithItsContextAndJoins),
              DT_RUN(EventResetsAfterOneWake), DT_RUN(SettingTwiceCountsOnce),
              DT_RUN(SetFromAnotherThreadWakesTheWaiter), DT_RUN(NullEventIsAccepted),
              DT_RUN(KillEventStopsAPollingThread), DT_RUN(MutexLosesNoUpdates),
-             DT_RUN(MutexDestroyAcceptsNull), DT_RUN(SleepIsMeasuredByTheClock),
+             DT_RUN(MutexDestroyAcceptsNull), DT_RUN(SimLockLosesNoUpdates),
+             DT_RUN(SimLockAllocatesNothing), DT_RUN(SleepIsMeasuredByTheClock),
              DT_RUN(NoSleepForNothing))

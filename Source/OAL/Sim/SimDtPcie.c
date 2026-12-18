@@ -19,12 +19,11 @@
 
 // CDTAPI includes
 #include "Core/DtAlloc.h"           // Allocation seam.
-#include "Core/DtAtomic.h"          // The lock around commands.
 #include "DtIoConfig.h"             // I/O configuration names, codes and relation.
 #include "DtPcieAbi.h"              // The driver ABI the emulator answers in.
 #include "OAL/OsAbstractionLayer.h" // The OS_IOCTL_ outcomes.
 #include "OAL/OsBackend.h"          // Backend interface being implemented.
-#include "OAL/OsThread.h"           // Pacing format events.
+#include "OAL/OsThread.h"           // The lock, and pacing format events.
 #include "SimActivate.h"            // The activation object.
 #include "SimAsi.h"                 // The ASI blocks.
 #include "SimChSdiRx.h"             // The receive channels.
@@ -104,27 +103,23 @@ static struct
     void* ExclOwners2110[SIM_MAX_OBJECTS]; // The same for the DTA-2110
 } g_Sim;
 
-// Serialises commands, so that a thread waiting for a format event and another issuing
-// commands do not change the emulator's state at the same time. A counter rather than
-// an OsMutex, which would be an allocation that tests counting allocations would see.
-static DtAtomicInt g_Lock;
-
 // .-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.- SimDtPcie_Lock -.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-
+//
+// Serialises commands, so that a thread waiting for a format event and another issuing
+// commands do not change the emulator's state at the same time. The lock is the
+// operating system's, with static storage, and not an OsMutex, which would be an
+// allocation that tests counting allocations would see.
 //
 void SimDtPcie_Lock(void)
 {
-    while (DtAtomic_Increment(&g_Lock) != 1)
-    {
-        DtAtomic_Decrement(&g_Lock);
-        OsTime_SleepMs(1);
-    }
+    OsSimLock_Acquire();
 }
 
 // .-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.- SimDtPcie_Unlock -.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-
 //
 void SimDtPcie_Unlock(void)
 {
-    DtAtomic_Decrement(&g_Lock);
+    OsSimLock_Release();
 }
 
 // .-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.- EnsureSim -.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.

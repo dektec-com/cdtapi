@@ -100,6 +100,22 @@ void OsMutex_Lock(OsMutex* Mutex);
 // Unlocks the mutex, which the calling thread holds.
 void OsMutex_Unlock(OsMutex* Mutex);
 
+// .-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.- Sim lock -.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-
+
+// The emulator's lock: one lock for the whole process, which one thread at a time can
+// hold. It needs no creation and allocates nothing, so the emulator can use it before
+// anything is set up, and a test that counts or fails the library's allocations does not
+// see it. A thread that waits for it sleeps until it comes free. It is not recursive.
+//
+// It is the operating system's own lock with static storage, which is why it lives with
+// the platform's threads and not with the emulator.
+
+// Takes the emulator's lock, waiting until no other thread holds it.
+void OsSimLock_Acquire(void);
+
+// Releases the emulator's lock, which the calling thread holds.
+void OsSimLock_Release(void);
+
 // .-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.- Time -.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-.-
 
 // Sleeps for about Ms milliseconds; returns at once for 0 or less. The sleep follows the
