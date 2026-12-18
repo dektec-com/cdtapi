@@ -709,6 +709,147 @@ DT_TEST(InterfaceFrameThroughAView)
     Picture_Free(P[0]);
 }
 
+// The program's audio with a guard on each side, to see a write outside it.
+typedef struct GuardedAudio
+{
+    uint8_t Before[256];
+    DtSdiAudio Audio;
+    uint8_t After[256];
+} GuardedAudio;
+
+// Parses frames that carry the packets of SMPTE ST 299-2's extended audio groups 5 to
+// 8, data with DIDs A7 to A4 and control with A3 to A0, on a line of each link. Level B
+// does not allow them and the parser takes no audio from them, on either link and in no
+// standard: they are packets like any other. Checks, in both fields of level B, in
+// level A and in 720p, that
+// - the parser lists each of them, on its link;
+// - the audio of group 1 comes back as it went in;
+// - no channel past group 1 has a sample, and no group counts an error;
+// - nothing is written outside the program's audio.
+DT_TEST(ExtendedAudioGroupsAreNotAudio)
+{
+    static const struct
+    {
+        int VidStd;
+        int Field; // The field of level B, or 0 for a frame
+    } Cases[] = {
+        {DTAPI_VIDSTD_1080P50B, 1},
+        {DTAPI_VIDSTD_1080P50B, 2},
+        {DTAPI_VIDSTD_1080P50, 0},
+        {DTAPI_VIDSTD_720P50, 0},
+    };
+    uint16_t Words[24];
+    for (int i = 0; i < 24; i++)
+        Words[i] = 0x200;
+    GuardedAudio* G = (GuardedAudio*)malloc(sizeof(GuardedAudio));
+    DT_ASSERT(G != NULL);
+
+    for (size_t t = 0; t < sizeof(Cases) / sizeof(Cases[0]); t++)
+    {
+        const int VidStd = Cases[t].VidStd;
+        const int Field = Cases[t].Field;
+        Picture* P = Picture_Alloc(VidStd);
+        DtSdiBuilder* Builder = DtSdiBuilder_Alloc();
+        DtSdiParser* Parser = ParserOfEverything();
+        DT_ASSERT(P != NULL && Builder != NULL && Parser != NULL);
+        DT_ASSERT_OK(DtSdiBuilder_SetChecksums(Builder, true));
+
+        // Lines 30 and 31 are one line of each link in level B. Each gets the eight
+        // packets: data of 24 words and control of 11, as ST 299-1 sizes them.
+        DtSdiAncPacket Own[16];
+        memset(Own, 0, sizeof(Own));
+        for (int i = 0; i < 16; i++)
+        {
+            const int Line = 30 + i / 8;
+            Own[i].Line = Line;
+            Own[i].InHanc = true;
+            Own[i].Did = (uint16_t)(0xA0 + i % 8);
+            Own[i].NumWords = i % 8 < 4 ? 11 : 24;
+            Own[i].Words = Words;
+            Own[i].VirtualInterface =
+                Field != 0 ? DtSdiGeometry_LevelBLink(Field, Line - 1) : 0;
+        }
+        DtSdiAncData Anc;
+        memset(&Anc, 0, sizeof(Anc));
+        Anc.Packets = Own;
+        Anc.NumPackets = 16;
+
+        if (Field != 0)
+            DT_ASSERT_OK(
+                DtSdiView_SetRawPicture(P->View, P->Frame, P->Size, VidStd, 10, Field));
+        else
+            DT_ASSERT_OK(DtSdiView_SetRawFrame(P->View, P->Frame, P->Size, VidStd, 10));
+        Picture_SetAudio(P, 0);
+        DT_ASSERT_OK(DtSdiBuilder_Build(Builder, P->View, NULL, &P->AudioIn, &Anc));
+        const int Used = P->AudioIn.NumSamplesUsed;
+
+        memset(G, 0x5A, sizeof(*G));
+        memset(&G->Audio, 0, sizeof(G->Audio));
+        G->Audio.Formats[0] = DT_SDI_AUDIO_PCM;
+        for (int c = 0; c < 2; c++)
+        {
+            G->Audio.Channels[c].Samples = P->Out[c];
+            G->Audio.Channels[c].MaxSamples = LEVELB_MAX_SAMPLES;
+        }
+        memset(&P->Anc, 0, sizeof(P->Anc));
+        P->Anc.Packets = P->Packets;
+        P->Anc.MaxPackets = LEVELB_MAX_PACKETS;
+        P->Anc.Words = P->Words;
+        P->Anc.MaxWords = LEVELB_MAX_WORDS;
+        DT_ASSERT_OK(DtSdiParser_Parse(Parser, P->View, NULL, &G->Audio, &P->Anc));
+
+        // Each packet is listed once on each of the two lines, on the line's link.
+        for (int Did = 0xA0; Did <= 0xA7; Did++)
+        {
+            DT_ASSERT_EQ(CountPackets(P, Did, 30), 1);
+            DT_ASSERT_EQ(CountPackets(P, Did, 31), 1);
+        }
+        if (Field != 0)
+        {
+            int OnLinkB = 0;
+            for (int i = 0; i < P->Anc.NumPackets; i++)
+            {
+                const DtSdiAncPacket* Q = &P->Packets[i];
+                if (Q->Did < 0xA0 || Q->Did > 0xA7)
+                    continue;
+                DT_ASSERT_EQ(Q->VirtualInterface,
+                             DtSdiGeometry_LevelBLink(Field, Q->Line - 1));
+                if (Q->VirtualInterface == 2)
+                    OnLinkB++;
+            }
+            DT_ASSERT_EQ(OnLinkB, 8);
+        }
+
+        // Group 1 is as it went in, and the packets added nothing to any channel.
+        DT_ASSERT(Used > 0);
+        DT_ASSERT_EQ(CountPackets(P, LEVELB_DID_DATA, 0), Used);
+        DT_ASSERT_EQ(G->Audio.Channels[0].NumSamples, Used);
+        DT_ASSERT_EQ(G->Audio.Channels[1].NumSamples, Used);
+        for (int s = 0; s < Used; s++)
+        {
+            DT_ASSERT_EQ(P->Out[0][s], P->In[0][s]);
+            DT_ASSERT_EQ(P->Out[1][s], P->In[1][s]);
+        }
+        for (int c = 4; c < DT_SDI_AUDIO_MAX_CHANNELS; c++)
+        {
+            DT_ASSERT(!G->Audio.Channels[c].Present);
+            DT_ASSERT_EQ(G->Audio.Channels[c].NumSamples, 0);
+        }
+        for (int g = 0; g < DT_SDI_AUDIO_MAX_CHANNELS / 4; g++)
+            DT_ASSERT_EQ(G->Audio.NumPacketErrors[g], 0);
+        for (size_t b = 0; b < sizeof(G->Before); b++)
+        {
+            DT_ASSERT_EQ(G->Before[b], 0x5A);
+            DT_ASSERT_EQ(G->After[b], 0x5A);
+        }
+
+        DtSdiParser_Free(Parser);
+        DtSdiBuilder_Free(Builder);
+        Picture_Free(P);
+    }
+    free(G);
+}
+
 DT_TEST_MAIN("SdiLevelB", DT_RUN(LinesAndPayloadId), DT_RUN(Refusals), DT_RUN(Layout),
              DT_RUN(Cadence), DT_RUN(PutAndTakeFields), DT_RUN(PoolGivesTheSame),
-             DT_RUN(InterfaceFrameThroughAView))
+             DT_RUN(InterfaceFrameThroughAView), DT_RUN(ExtendedAudioGroupsAreNotAudio))
